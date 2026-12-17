@@ -172,14 +172,17 @@ async function copy(text) { try { await navigator.clipboard.writeText(text); toa
 const ROUTES = [
   ['dashboard', 'Dashboard', I.dash, viewDashboard, 'Studio'],
   ['leads', 'Enquiries', I.leads, viewLeads],
-  ['portfolio', 'Portfolio', I.photo, viewPortfolio, 'Website'],
-  ['stories', 'Stories', I.story, viewStories],
-  ['films', 'Films', I.film, viewFilms],
-  ['hero', 'Hero carousel', I.hero, viewHero],
-  ['pages', 'Pages & footer', I.page, viewPages],
+  ['home', 'Home', I.hero, viewPage, 'Website pages'],
+  ['about', 'About Us', I.story, viewPage],
+  ['portfolio', 'Portfolio', I.photo, viewPage],
+  ['films', 'Films', I.film, viewPage],
+  ['clients', 'Clients', I.story, viewPage],
+  ['contact', 'Contact Us', I.mail, viewPage],
+  ['global', 'Header & Footer', I.page, viewPage],
   ['marketing', 'Marketing', I.mk, viewMarketing, 'Growth'],
   ['settings', 'Settings', I.cog, viewSettings],
 ];
+const ALIASES = { stories: 'clients/stories', hero: 'home/hero', pages: 'global' };
 function renderNav(newCount) {
   let g = '';
   $('#nav').innerHTML = ROUTES.map(([k, t, ic, , grp]) => {
@@ -191,6 +194,7 @@ function renderNav(newCount) {
 function markNav() { const k = (location.hash.slice(2) || 'dashboard').split('/')[0]; $$('#nav a').forEach(a => a.classList.toggle('on', a.dataset.k === k)); }
 async function route() {
   const [k, arg] = (location.hash.slice(2) || 'dashboard').split('/');
+  if (ALIASES[k]) { location.replace('#/' + ALIASES[k]); return; }
   const r = ROUTES.find(x => x[0] === k) || ROUTES[0];
   $('#page-title').textContent = r[1]; document.title = r[1] + ' · MPF Studio Admin'; markNav();
   document.body.classList.remove('nav-open');
@@ -241,6 +245,7 @@ async function viewDashboard(v) {
     <div class="card kpi"><span>Booked</span><b>${booked.length}</b><small>${conv}% conversion</small></div>
     <div class="card kpi"><span>Pipeline</span><b>${pipeline ? inr(pipeline) : '₹0'}</b><small>Quoted + booked value</small></div>
   </div>
+<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Website content</h3><span class="sp"></span><span class="muted" style="font-size:13px">Live counts — exactly what each page shows</span></div><div class="card-b"><div class="wc-grid" id="wc"><p class="muted">Counting…</p></div></div></div>
   <div class="dash">
     <div class="card"><div class="card-h"><h3>Enquiries per month</h3><span class="sp"></span><a class="btn sm" href="#/leads">Open CRM</a></div><div class="card-b" id="ch"></div></div>
     <div class="card"><div class="card-h"><h3>Lead sources</h3></div><div class="card-b">${hbars(srcRows)}<p class="help">From UTM tags, referrers and manual entries. Build tagged links in <a href="#/marketing">Marketing</a>.</p></div></div>
@@ -249,6 +254,7 @@ async function viewDashboard(v) {
       ${due.length ? `<h4 class="section-title" style="font-size:18px;margin:18px 0 4px">Follow-ups due</h4><ul class="list">${due.map(l => `<li><div class="t"><b>${esc(l.name)}</b><small>Due ${fmtDate(l.follow_up)}</small></div><a class="btn sm" href="#/leads/${l.id}">Follow up</a></li>`).join('')}</ul>` : ''}</div></div>
   </div>`;
   $('#ch', v).appendChild(barChart(months));
+  contentSummary().then(rows => { const wc = $('#wc', v); if (!wc) return; wc.innerHTML = rows.map(p => `<a class="wc" href="#/${p.id}"><b>${esc(p.t)}</b><ul>${p.rows.map(([sec, txt]) => `<li data-sec="${sec}">${esc(txt)}</li>`).join('')}</ul><span class="go">Edit page →</span></a>`).join(''); }).catch(fail);
   const di = $('#doimport', v); if (di) di.onclick = () => importContent(di);
 }
 async function importContent(btn) {
@@ -469,56 +475,273 @@ async function viewHero(v) {
   draw();
 }
 
-/* ================= PAGES & FOOTER ================= */
-let pageTab = 'home';
-async function viewPages(v) {
-  const S = await store.settings();
-  const home = S.home || {}, footer = S.footer || {}, contact = S.contact || {}, social = S.social || {};
-  const tabs = [['home', 'Home page'], ['footer', 'Footer'], ['contact', 'Contact details'], ['social', 'Social links'], ['faqs', 'FAQs'], ['team', 'Team']];
-  v.innerHTML = `<div class="tabs">${tabs.map(([k, t]) => `<button data-t="${k}" class="${pageTab === k ? 'on' : ''}">${t}</button>`).join('')}</div><div class="panel" id="pp"></div>`;
-  $$('[data-t]', v).forEach(b => b.onclick = () => { pageTab = b.dataset.t; viewPages(v); });
-  const pp = $('#pp', v);
-  const saveBar = (fn) => { const b = el('<div style="margin-top:18px"><button class="btn pri">Save changes</button></div>'); $('button', b).onclick = async () => { $('button', b).disabled = true; try { await fn(); toast('Saved — live on the website'); } catch (e) { fail(e); } $('button', b).disabled = false; }; return b; };
-  if (pageTab === 'home') {
-    pp.innerHTML = `<div class="card"><div class="card-b">${field('Intro label', 'intro_eyebrow', home.intro_eyebrow)}${field('Intro headline', 'intro_title', home.intro_title, { rows: 2, max: 140 })}${field('Intro paragraph', 'intro_body', home.intro_body, { rows: 4 })}
-      <div class="f"><span>Stats strip</span>${(home.stats || []).map((s, i) => `<div class="rowline"><label class="f"><span>Value</span><input type="text" name="sv${i}" value="${esc(s.value)}"></label><label class="f"><span>Label</span><input type="text" name="sl${i}" value="${esc(s.label)}"></label><span></span></div>`).join('')}</div>
-      ${field('Quote band', 'quote', home.quote)}${field('Banner headline', 'cta_banner', home.cta_banner)}</div></div>`;
-    liveCounts(pp);
-    pp.appendChild(saveBar(async () => { const o = vals(pp); const stats = (home.stats || []).map((_, i) => ({ value: o['sv' + i], label: o['sl' + i] })); await store.setSetting('home', { intro_eyebrow: o.intro_eyebrow, intro_title: o.intro_title, intro_body: o.intro_body, quote: o.quote, cta_banner: o.cta_banner, stats }); }));
-  } else if (pageTab === 'footer') {
-    let links = [...(footer.links || [])];
-    pp.innerHTML = `<div class="card"><div class="card-b">${field('Tagline', 'tagline', footer.tagline, { rows: 2 })}<div class="grid2">${field('Left column title', 'cta_title', footer.cta_title)}${field('Left column text', 'cta_text', footer.cta_text)}</div>${field('Copyright text', 'copyright', footer.copyright, { help: '© and the current year are added automatically.' })}<div class="f"><span>Footer links</span><div id="fl"></div><button type="button" class="btn sm" id="addl">${I.plus}Add link</button></div></div></div>`;
-    const fl = $('#fl', pp); const ldraw = () => { fl.innerHTML = links.map((l, i) => `<div class="rowline"><label class="f"><span>Label</span><input type="text" data-l="${i}" data-k="label" value="${esc(l.label)}"></label><label class="f"><span>Link</span><input type="text" data-l="${i}" data-k="href" value="${esc(l.href)}"></label><button type="button" class="btn ghost danger" data-rml="${i}">${I.x}</button></div>`).join(''); $$('[data-l]', fl).forEach(i => i.oninput = () => links[i.dataset.l][i.dataset.k] = i.value); $$('[data-rml]', fl).forEach(b => b.onclick = () => { links.splice(+b.dataset.rml, 1); ldraw(); }); };
-    ldraw(); $('#addl', pp).onclick = () => { links.push({ label: '', href: '' }); ldraw(); };
-    pp.appendChild(saveBar(async () => { const o = vals($('.card-b', pp)); await store.setSetting('footer', { tagline: o.tagline, cta_title: o.cta_title, cta_text: o.cta_text, copyright: o.copyright, links: links.filter(l => l.label && l.href) }); }));
-  } else if (pageTab === 'contact') {
-    pp.innerHTML = `<div class="card"><div class="card-b"><div class="grid2">${field('Email', 'email', contact.email, { type: 'email' })}${field('Phone (display)', 'phone', contact.phone, { type: 'tel', ph: '+91 98765 43210' })}</div>${field('WhatsApp number', 'whatsapp', contact.whatsapp, { ph: '919876543210', help: 'Country code + number, digits only. Turns on WhatsApp enquiries, the mobile WhatsApp button and the floating chat button.' })}${field('Studio address', 'address', contact.address, { rows: 2 })}${field('Map search text', 'map_query', contact.map_query, { help: 'What Google Maps should search for — usually the business name and area.' })}${field('Hours', 'hours', contact.hours, { ph: 'Mon–Sat, 10am–7pm' })}</div></div>`;
-    pp.appendChild(saveBar(async () => { const o = vals(pp); o.whatsapp = o.whatsapp.replace(/\D/g, ''); await store.setSetting('contact', o); }));
-  } else if (pageTab === 'social') {
-    pp.innerHTML = `<div class="card"><div class="card-b">${['instagram', 'facebook', 'youtube', 'pinterest'].map(k => field(k[0].toUpperCase() + k.slice(1), k, social[k], { type: 'url', ph: `https://www.${k}.com/yourstudio` })).join('')}</div></div>`;
-    pp.appendChild(saveBar(async () => store.setSetting('social', vals(pp))));
-  } else if (pageTab === 'faqs') {
-    let faqs = await store.list('faqs');
-    const fdraw = () => { pp.innerHTML = `<div class="toolbar"><span class="muted">Shown on the Contact page and to Google as FAQ results.</span><span class="sp"></span><button class="btn pri" id="nf">${I.plus}Add question</button></div><div class="stack" id="fq">${faqs.map(f => `<div class="card" data-id="${f.id}" style="cursor:pointer"><div class="card-b" style="display:flex;gap:12px;align-items:center"><span class="handle" style="position:static;box-shadow:none">${I.grip}</span><div style="flex:1"><b>${esc(f.q)}</b><p class="help">${esc(f.a).slice(0, 140)}</p></div>${f.published ? '' : '<span class="tag">Hidden</span>'}</div></div>`).join('')}</div>`;
-      $('#nf', pp).onclick = () => efaq({ q: '', a: '', published: true, sort: faqs.length });
-      $$('#fq [data-id]', pp).forEach(c => c.onclick = e => { if (!e.target.closest('.handle')) efaq(faqs.find(f => f.id === c.dataset.id)); });
-      sortable($('#fq', pp), async ids => { await store.bulkSort('faqs', ids); faqs = await store.list('faqs'); }); };
-    const efaq = f => drawer({ title: f.id ? 'Edit question' : 'New question', body: `<div>${field('Question', 'q', f.q)}${field('Answer', 'a', f.a, { rows: 5 })}${toggle('Published', 'published', f.published)}</div>`,
-      onSave: async b => { const o = vals(b); if (!o.q || !o.a) { toast('Add a question and an answer', true); return false; } await store.upsert('faqs', { ...f, ...o }); faqs = await store.list('faqs'); fdraw(); toast('Saved'); },
-      onDelete: f.id ? async () => { await store.remove('faqs', f.id); faqs = faqs.filter(x => x.id !== f.id); fdraw(); } : null });
-    fdraw();
-  } else if (pageTab === 'team') {
-    let team = await store.list('team');
-    const tdraw = () => { pp.innerHTML = `<div class="toolbar"><span class="muted">Founders and team on the About page · drag to reorder</span><span class="sp"></span><button class="btn pri" id="nt">${I.plus}Add person</button></div><div class="mgrid" id="tg">${team.map(t => `<div class="mcard" data-id="${t.id}"><span class="handle">${I.grip}</span>${t.is_founder ? '<span class="star">Founder</span>' : ''}<div class="ph" data-edit="${t.id}">${t.photo ? `<img src="${esc(thumb(t.photo))}" alt="">` : ''}</div><div class="bd"><b>${esc(t.name)}</b><small>${esc(t.role || '')}</small></div>${moveBtns}</div>`).join('')}</div>`;
-      $('#nt', pp).onclick = () => eteam({ name: '', role: '', is_founder: false, sort: team.length });
-      $$('[data-edit]', pp).forEach(c => c.onclick = () => eteam(team.find(t => t.id === c.dataset.edit)));
-      sortable($('#tg', pp), async ids => { await store.bulkSort('team', ids); team = await store.list('team'); }); };
-    const eteam = t => { const body = el(`<div>${field('Name', 'name', t.name)}${field('Role', 'role', t.role, { ph: 'Lead photographer' })}${field('Short bio', 'bio', t.bio, { rows: 3 })}<div id="ph"></div>${toggle('Show as founder (large card)', 'is_founder', t.is_founder)}</div>`);
-      const ph = imageField('Photo', t.photo); $('#ph', body).appendChild(ph);
-      drawer({ title: t.id ? t.name : 'Add person', body, onSave: async b => { const o = vals(b); if (!o.name) { toast('Add a name', true); return false; } await store.upsert('team', { ...t, ...o, photo: ph._value }); team = await store.list('team'); tdraw(); toast('Saved'); },
-        onDelete: t.id ? async () => { await store.remove('team', t.id); team = team.filter(x => x.id !== t.id); tdraw(); } : null }); };
-    tdraw();
+/* ================= PAGE-BY-PAGE EDITOR ================= */
+/* Default text/images = what the website shows out of the box. Editors pre-fill with these so you always see the live wording. */
+const IMG = p => ({ src: '/assets/img/' + p, _def: true });
+const DEF = {
+  home: {
+    intro_eyebrow: "Million's Photography & Films", intro_title: 'We capture real emotions, genuine connections and the moments that matter.',
+    intro_body: 'From the quiet in-between moments to the big celebrations, we tell your wedding story with honesty, creativity and a deep understanding of what makes it yours.',
+    intro_body2: 'Candid and traditional photography, cinematic films, drone coverage and live screening — one team, in the city or wherever your celebration takes you.',
+    intro_link: 'Meet the team', intro_image: IMG('intro-kiss.jpg'),
+    stats: [{ value: '1000+', label: 'Weddings covered' }, { value: '5', label: 'Coverage styles' }, { value: 'Photo · Film', label: 'One team' }, { value: 'Anywhere', label: 'We travel for you' }],
+    films_title: 'Films', films_sub: 'Cinematic wedding films that bring your story to life, with real emotions and timeless moments.',
+    services_eyebrow: 'What we do', services_title: 'Our Services',
+    services: [
+      { title: 'Candid Photography', text: "Unposed, honest frames of the laughter, tears and glances you'll want to relive." },
+      { title: 'Traditional Coverage', text: 'Every ritual, every family portrait — complete, beautifully lit coverage of your ceremonies.' },
+      { title: 'Cinematic Films', text: 'Story-led wedding films, teasers and highlight reels with sound design that moves you.' },
+      { title: 'Pre-Wedding Shoots', text: "Destination and city pre-weddings — our team's speciality — styled around who you are." },
+      { title: 'Drone Shoots', text: 'Sweeping aerial views of your venue, baraat and celebrations from above.' },
+      { title: 'Live Screening', text: 'Stream the ceremony live to screens at the venue, so every guest sees the moment.' }],
+    clients_title: 'Our Clients', clients_sub: 'Every couple. A story worth telling.',
+    cta_banner: 'Cinematic love, captured beautifully', cta_button: 'Contact us', cta_image: IMG('about-banner.jpg'),
+    quote: 'Your moments. Our commitment.',
+  },
+  about: {
+    title: 'About Us', subtitle: 'The people behind your stories.', banner: IMG('about-hero.jpg'),
+    intro_title: 'More than photographs.\nMemories that stay.', intro_image: IMG('about-intro.jpg'),
+    intro_body1: 'We believe in a creative, people-first approach to wedding photography and films — capturing real moments, genuine emotions and the in-between stories that make your celebration truly yours.',
+    intro_body2: 'Our focus is on crafting timeless visual stories that feel honest, cinematic and full of life, so you can relive not just how it looked, but how it felt, for years to come.',
+    stats: [{ value: '1000+', label: 'Weddings covered' }, { value: '5', label: 'Ways we cover your day' }, { value: '2', label: 'Founders, one vision' }, { value: '1', label: 'Team, start to finish' }],
+    founders_title: 'Meet the Founders', team_title: 'The Team', team_sub: 'Different talents. One shared vision.',
+    approach_title: 'Our Approach',
+    approach: [{ title: 'Observe', text: 'We notice the real moments, the quiet details and the emotions as they naturally unfold.' }, { title: 'Connect', text: 'We take the time to understand your story, your people and what truly matters to you.' }, { title: 'Create', text: 'We turn moments into timeless photographs and films that feel authentic and full of life.' }],
+    journey_eyebrow: 'How it works', journey_title: 'Your journey with us',
+    journey: [{ title: 'Enquire', text: "Share your date, venue and plans. We'll confirm availability and set up a call." }, { title: 'Plan', text: 'We build a coverage plan and custom package around your events and budget.' }, { title: 'Celebrate', text: 'Our photo and film team covers every ritual — candid, traditional, drone and live.' }, { title: 'Relive', text: 'Edited galleries, albums and your cinematic film — yours to keep, forever.' }],
+    cta_title: "Let's tell your story", cta_image: IMG('about-banner.jpg'),
+  },
+  portfolio_page: { title: 'Portfolio', subtitle: 'Moments we were trusted to keep.', cta_title: 'Your story could be next', cta_image: IMG('p06.jpg') },
+  films_page: {
+    title: 'Films', subtitle: 'Cinematic wedding films that bring your story to life.', featured_slug: '', featured_label: '',
+    method_eyebrow: 'The way we film', method_title: 'Stories, not just footage', method_image: IMG('team-3.jpg'),
+    method_body1: 'Every film is built around your story — the vows, the speeches, the music you love. We shoot with cinema cameras, gimbals and drones, then craft each edit with colour grading and sound design.',
+    method_body2: 'Choose a short teaser for sharing, a highlight film, or a full-length documentary of every ritual.',
+  },
+  clients_page: { title: 'Our Clients', subtitle: 'Every couple. A story worth telling.', cta_title: 'Cinematic love, captured beautifully', cta_image: IMG('about-banner.jpg') },
+  contact_page: {
+    title: 'Contact Us', subtitle: "Let's create something worth remembering.", banner: IMG('contact-hero.jpg'),
+    side_title: 'Tell us your story', side_body: "From your first celebration to the moments you'll treasure forever, we'd love to hear what you're planning.", side_image: IMG('contact-portrait.jpg'),
+    form_title: 'Enquire about your date', form_sub: "Share a few details and we'll take it from here.",
+    quote: 'Your moments. Our commitment.', faq_title: 'Questions, answered',
+  },
+};
+const T = (k, label, o = {}) => ({ k, label, ...o });
+const HEADER = key => ({ id: 'header', t: 'Page header', d: 'Title and subtitle at the top of the page', fields: [T('title', 'Page title'), T('subtitle', 'Subtitle')], imgs: DEF[key].banner ? [T('banner', 'Banner image (wide)', { widths: [800, 1600, 2400] })] : [], sec: DEF[key].banner ? key + '.banner' : null, secLabel: 'Show banner image' });
+
+/* D = { hero, films, stories, media, faqs, team } loaded once per page view */
+const pub = a => (a || []).filter(x => x.published !== false);
+const PAGES = [
+  { id: 'home', t: 'Home', url: '/', key: 'home', sections: [
+    { id: 'hero', t: 'Hero carousel', d: 'Full-screen slideshow at the very top — images or looping videos', count: D => `${(D.hero || []).filter(x => x.active !== false).length} slides`, run: (p) => viewHero(p) },
+    { id: 'intro', t: 'Intro / bio', d: 'The studio introduction next to the photo', fields: [T('intro_eyebrow', 'Small label'), T('intro_title', 'Headline', { rows: 2, max: 140 }), T('intro_body', 'Paragraph 1', { rows: 4 }), T('intro_body2', 'Paragraph 2', { rows: 3 }), T('intro_link', 'Link text (goes to About)')], imgs: [T('intro_image', 'Intro photo (portrait)')] },
+    { id: 'stats', t: 'Numbers strip', d: 'Four highlight numbers', sec: 'home.stats', stats: 'stats', count: (D, V) => `${(V.stats || []).filter(s => s.value).length} items` },
+    { id: 'films', t: 'Films', d: 'Films marked “Show on home page” appear here (up to 6)', sec: 'home.films', fields: [T('films_title', 'Section title'), T('films_sub', 'Section text', { rows: 2 })], count: D => `${Math.min(6, pub(D.films).filter(f => f.featured).length)} on home`, run: p => viewFilms(p) },
+    { id: 'services', t: 'Our services', d: 'The numbered services grid', sec: 'home.services', fields: [T('services_eyebrow', 'Small label'), T('services_title', 'Section title')], list: { k: 'services', item: 'service', fields: [T('title', 'Service name'), T('text', 'Description', { rows: 2 })] }, count: (D, V) => `${(V.services || []).filter(s => s.title).length} services` },
+    { id: 'clients', t: 'Our clients', d: 'Couple stories carousel — every published story shows here', sec: 'home.clients', fields: [T('clients_title', 'Section title'), T('clients_sub', 'Section text')], count: D => `${pub(D.stories).length} stories`, run: p => viewStories(p) },
+    { id: 'cta', t: 'Banner', d: 'Full-width photo banner with a button', sec: 'home.cta', fields: [T('cta_banner', 'Headline'), T('cta_button', 'Button text')], imgs: [T('cta_image', 'Background photo (wide)', { widths: [800, 1600, 2400] })] },
+    { id: 'quote', t: 'Quote band', d: 'The closing one-line quote', sec: 'home.quote', fields: [T('quote', 'Quote')] },
+  ] },
+  { id: 'about', t: 'About Us', url: '/about', key: 'about', sections: [
+    HEADER('about'),
+    { id: 'intro', t: 'Studio bio', d: 'Who you are and how you work', fields: [T('intro_title', 'Headline', { rows: 2, help: 'Press Enter for a line break.' }), T('intro_body1', 'Paragraph 1', { rows: 4 }), T('intro_body2', 'Paragraph 2', { rows: 4 })], imgs: [T('intro_image', 'Photo')] },
+    { id: 'stats', t: 'Numbers strip', d: 'Four highlight numbers', sec: 'about.stats', stats: 'stats', count: (D, V) => `${(V.stats || []).filter(s => s.value).length} items` },
+    { id: 'team', t: 'Founders & team', d: 'People cards — mark someone as founder to show them large', sec: 'about.founders', secLabel: 'Show founders', fields: [T('founders_title', 'Founders title'), T('team_title', 'Team title'), T('team_sub', 'Team text')], count: D => `${(D.team || []).filter(t => t.is_founder).length} founders · ${(D.team || []).filter(t => !t.is_founder).length} team`, run: p => editTeam(p) },
+    { id: 'approach', t: 'Our approach', d: 'Three short pillars', sec: 'about.approach', fields: [T('approach_title', 'Section title')], list: { k: 'approach', item: 'pillar', fields: [T('title', 'Title'), T('text', 'Text', { rows: 2 })] }, count: (D, V) => `${(V.approach || []).filter(s => s.title).length} pillars` },
+    { id: 'journey', t: 'Your journey', d: 'The step-by-step “how it works” timeline', sec: 'about.journey', fields: [T('journey_eyebrow', 'Small label'), T('journey_title', 'Section title')], list: { k: 'journey', item: 'step', fields: [T('title', 'Step name'), T('text', 'Text', { rows: 2 })] }, count: (D, V) => `${(V.journey || []).filter(s => s.title).length} steps` },
+    { id: 'cta', t: 'Banner', d: 'Closing photo banner', sec: 'about.cta', fields: [T('cta_title', 'Headline')], imgs: [T('cta_image', 'Background photo (wide)', { widths: [800, 1600, 2400] })] },
+  ] },
+  { id: 'portfolio', t: 'Portfolio', url: '/portfolio', key: 'portfolio_page', sections: [
+    HEADER('portfolio_page'),
+    { id: 'photos', t: 'Photos', d: 'The gallery grid with filter tabs — upload, tag and reorder', count: D => `${(D.media || []).length} photos`, run: p => viewPortfolio(p) },
+    { id: 'cta', t: 'Banner', d: 'Closing photo banner', sec: 'portfolio_page.cta', fields: [T('cta_title', 'Headline')], imgs: [T('cta_image', 'Background photo (wide)', { widths: [800, 1600, 2400] })] },
+  ] },
+  { id: 'films', t: 'Films', url: '/films', key: 'films_page', sections: [
+    HEADER('films_page'),
+    { id: 'featured', t: 'Featured film', d: 'The big film at the top of the page', sec: 'films_page.featured', featured: true, fields: [T('featured_label', 'Caption under the film', { help: 'Leave empty to use “Featured · film title”.' })] },
+    { id: 'films', t: 'All films', d: 'Add YouTube films, covers and order', count: D => `${pub(D.films).length} published`, run: p => viewFilms(p) },
+    { id: 'method', t: 'The way we film', d: 'Text and photo about your filmmaking', sec: 'films_page.method', fields: [T('method_eyebrow', 'Small label'), T('method_title', 'Headline'), T('method_body1', 'Paragraph 1', { rows: 4 }), T('method_body2', 'Paragraph 2', { rows: 3 })], imgs: [T('method_image', 'Photo')] },
+  ] },
+  { id: 'clients', t: 'Clients', url: '/clients', key: 'clients_page', sections: [
+    HEADER('clients_page'),
+    { id: 'stories', t: 'Client stories', d: 'Each story gets its own page with gallery and film', count: D => `${pub(D.stories).length} published`, run: p => viewStories(p) },
+    { id: 'cta', t: 'Banner', d: 'Closing photo banner', sec: 'clients_page.cta', fields: [T('cta_title', 'Headline')], imgs: [T('cta_image', 'Background photo (wide)', { widths: [800, 1600, 2400] })] },
+  ] },
+  { id: 'contact', t: 'Contact Us', url: '/contact', key: 'contact_page', sections: [
+    HEADER('contact_page'),
+    { id: 'details', t: 'Contact details', d: 'Email, phone, WhatsApp, address, hours — also used in the footer', custom: 'contact' },
+    { id: 'side', t: 'Intro & photo', d: 'The text and portrait beside the form', fields: [T('side_title', 'Headline'), T('side_body', 'Text', { rows: 3 })], imgs: [T('side_image', 'Photo (portrait)')] },
+    { id: 'form', t: 'Enquiry form', d: 'Form heading — submissions arrive in Enquiries', fields: [T('form_title', 'Form title'), T('form_sub', 'Form text')] },
+    { id: 'quote', t: 'Quote band', d: 'One-line quote under the form', sec: 'contact_page.quote', fields: [T('quote', 'Quote')] },
+    { id: 'faqs', t: 'FAQs', d: 'Questions & answers (also shown to Google)', sec: 'contact_page.faq', fields: [T('faq_title', 'Section title')], count: D => `${pub(D.faqs).length} published`, run: p => editFaqs(p) },
+    { id: 'map', t: 'Map', d: 'Google map at the bottom — set the search text in Contact details', sec: 'contact_page.map' },
+  ] },
+  { id: 'global', t: 'Header & Footer', url: '/', key: null, sections: [
+    { id: 'announce', t: 'Announcement bar', d: 'Thin bar above the header on every page', custom: 'announce' },
+    { id: 'footer', t: 'Footer', d: 'Tagline, links and copyright on every page', custom: 'footer' },
+    { id: 'social', t: 'Social links', d: 'Icons in the footer and contact page', custom: 'social' },
+  ] },
+];
+const PAGE_ROUTES = PAGES.map(p => p.id);
+
+async function loadContent() {
+  const t = ['hero_slides', 'films', 'stories', 'media', 'faqs', 'team'];
+  const r = await Promise.all(t.map(x => store.list(x).catch(() => [])));
+  return { hero: r[0], films: r[1], stories: r[2], media: r[3], faqs: r[4], team: r[5] };
+}
+const withDef = (key, S) => { const d = DEF[key] || {}, s = S[key] || {}; const o = { ...d }; Object.entries(s).forEach(([k, v]) => { if (v != null && v !== '' && !(Array.isArray(v) && !v.length)) o[k] = v; }); return o; };
+
+async function viewPage(v, secId) {
+  const P = PAGES.find(p => p.id === (location.hash.slice(2).split('/')[0])) || PAGES[0];
+  const [S, D] = await Promise.all([store.settings(), loadContent()]);
+  const V = P.key ? withDef(P.key, S) : {}; const layout = S.layout || {};
+  let cur = P.sections.find(s => s.id === secId) || P.sections[0];
+  const badge = s => { const on = !s.sec || layout[s.sec] !== false; const c = s.count ? s.count(D, V) : ''; return `${c ? `<small>${esc(c)}</small>` : ''}${on ? '' : '<small class="hid">Hidden</small>'}`; };
+  v.innerHTML = `<div class="pg-head card"><div><p class="kicker">Website page</p><h2>${esc(P.t)}</h2><p class="help">Pick a section below, edit it and press <b>Save</b> — the live website updates instantly.</p></div><span class="sp"></span><a class="btn" href="${P.url}" target="_blank" rel="noopener">View page ↗</a></div>
+    <div class="pg-wrap"><nav class="pg-secs" aria-label="Sections">${P.sections.map((s, i) => `<button data-s="${s.id}" class="${s === cur ? 'on' : ''}"><span class="n">${String(i + 1).padStart(2, '0')}</span><span class="tx"><b>${esc(s.t)}</b>${badge(s)}</span></button>`).join('')}</nav><div class="pg-panel" id="pgp"></div></div>`;
+  const panel = $('#pgp', v);
+  const open = s => { cur = s; $$('.pg-secs button', v).forEach(b => b.classList.toggle('on', b.dataset.s === s.id)); history.replaceState(null, '', `#/${P.id}/${s.id}`); renderSection(panel, P, s, S, D, V, () => viewPage(v, s.id)); if (window.innerWidth < 860) panel.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+  $$('.pg-secs button', v).forEach(b => b.onclick = () => open(P.sections.find(s => s.id === b.dataset.s)));
+  renderSection(panel, P, cur, S, D, V, () => viewPage(v, cur.id));
+}
+
+function listEditor(spec, items) {
+  let rows = (items || []).map(x => ({ ...x }));
+  const w = el(`<div class="f"><span>${esc(spec.item[0].toUpperCase() + spec.item.slice(1))}s <small class="muted">— use ↑ ↓ to reorder</small></span><div class="le"></div><button type="button" class="btn sm">${I.plus}Add ${esc(spec.item)}</button></div>`);
+  const box = $('.le', w);
+  const draw = () => {
+    box.innerHTML = rows.map((r, i) => `<div class="le-row" data-id="${i}"><span class="le-n">${String(i + 1).padStart(2, '0')}</span><div class="le-f">${spec.fields.map(f => f.rows ? `<textarea rows="${f.rows}" data-i="${i}" data-f="${f.k}" placeholder="${esc(f.label)}">${esc(r[f.k] || '')}</textarea>` : `<input type="text" data-i="${i}" data-f="${f.k}" value="${esc(r[f.k] || '')}" placeholder="${esc(f.label)}">`).join('')}</div><div class="le-a">${moveBtns}<button type="button" class="btn sm ghost danger" data-rm="${i}" aria-label="Remove">${I.x}</button></div></div>`).join('') || '<p class="muted">None yet.</p>';
+    $$('[data-f]', box).forEach(inp => inp.oninput = () => rows[+inp.dataset.i][inp.dataset.f] = inp.value);
+    $$('[data-rm]', box).forEach(b => b.onclick = () => { rows.splice(+b.dataset.rm, 1); draw(); });
+    $$('[data-move]', box).forEach(b => b.onclick = e => { e.stopPropagation(); const i = +b.closest('[data-id]').dataset.id, j = b.dataset.move === 'up' ? i - 1 : i + 1; if (j < 0 || j >= rows.length) return; [rows[i], rows[j]] = [rows[j], rows[i]]; draw(); });
+  };
+  $(':scope > button', w).onclick = () => { rows.push({}); draw(); const l = $$('[data-f]', box); l[l.length - spec.fields.length]?.focus(); };
+  draw(); w._get = () => rows.map(r => Object.fromEntries(spec.fields.map(f => [f.k, String(r[f.k] || '').trim()]))).filter(r => r[spec.fields[0].k]);
+  return w;
+}
+function statsEditor(items) {
+  const rows = [0, 1, 2, 3].map(i => ({ ...(items || [])[i] }));
+  const w = el(`<div class="f"><span>Numbers <small class="muted">— e.g. “1000+” counts up on the website; words like “Anywhere” show as text</small></span><div class="stat-ed">${rows.map((r, i) => `<div><input type="text" data-sv="${i}" value="${esc(r.value || '')}" placeholder="Value"><input type="text" data-sl="${i}" value="${esc(r.label || '')}" placeholder="Label"></div>`).join('')}</div></div>`);
+  w._get = () => rows.map((_, i) => ({ value: $(`[data-sv="${i}"]`, w).value.trim(), label: $(`[data-sl="${i}"]`, w).value.trim() })).filter(r => r.value);
+  return w;
+}
+
+async function renderSection(panel, P, s, S, D, V, reload) {
+  panel.innerHTML = '';
+  const layout = S.layout || {}, on = !s.sec || layout[s.sec] !== false;
+  const card = el(`<div class="card sec-card"><div class="card-h"><div><h3>${esc(s.t)}</h3><p class="help" style="margin:2px 0 0">${esc(s.d || '')}</p></div><span class="sp"></span>${s.count ? `<span class="tag">${esc(s.count(D, V))}</span>` : ''}</div><div class="card-b"></div></div>`);
+  const b = $('.card-b', card); panel.appendChild(card);
+  let vis = null;
+  if (s.sec) { vis = el(`<div class="visrow">${toggle(s.secLabel || 'Show this section on the website', 'sec_visible', on)}</div>`); b.appendChild(vis); }
+  const fieldsBox = el('<div></div>'); b.appendChild(fieldsBox);
+  (s.fields || []).forEach(f => fieldsBox.insertAdjacentHTML('beforeend', field(f.label, f.k, String(V[f.k] ?? ''), { rows: f.rows, max: f.max, help: f.help || '' })));
+  const imgEls = (s.imgs || []).map(f => { const cur = V[f.k]; const w = imageField(f.label, cur, { widths: f.widths, help: cur && cur._def ? 'Showing the built-in photo. Upload or pick to replace it; Remove restores the built-in one.' : 'Remove restores the built-in photo.' }); w._k = f.k; w._orig = cur; return w; });
+  if (imgEls.length) { const g = el(`<div class="${imgEls.length > 1 ? 'grid2' : ''}"></div>`); imgEls.forEach(x => g.appendChild(x)); b.appendChild(g); }
+  let le = null, se = null, feat = null;
+  if (s.list) { le = listEditor(s.list, V[s.list.k]); b.appendChild(le); }
+  if (s.stats) { se = statsEditor(V[s.stats]); b.appendChild(se); }
+  if (s.featured) {
+    const films = pub(D.films);
+    feat = el(`<label class="f"><span>Which film</span><select name="featured_slug"><option value="">Built-in featured film</option>${films.map(f => `<option value="${esc(f.slug)}" ${f.slug === V.featured_slug ? 'selected' : ''}>${esc(f.title)}</option>`).join('')}</select></label>`);
+    fieldsBox.prepend(feat);
   }
+  if (s.custom) await customSection(s.custom, b, S);
+  liveCounts(b);
+  const hasSettings = P.key && ((s.fields || []).length || imgEls.length || le || se || feat);
+  if (hasSettings || vis) {
+    const bar = el(`<div class="savebar"><button class="btn pri">Save ${esc(s.t.toLowerCase())}</button><span class="muted" style="font-size:13px">Changes go live as soon as you save.</span></div>`); b.appendChild(bar);
+    $('button', bar).onclick = async () => {
+      const btn = $('button', bar); btn.disabled = true;
+      try {
+        const latest = await store.settings();
+        if (hasSettings) {
+          const o = vals(fieldsBox), next = { ...(latest[P.key] || {}) };
+          (s.fields || []).forEach(f => { const val = o[f.k]; if (val === (DEF[P.key] || {})[f.k] || val === '') delete next[f.k]; else next[f.k] = val; });
+          if (feat) { if (o.featured_slug) next.featured_slug = o.featured_slug; else delete next.featured_slug; }
+          imgEls.forEach(w => { if (!w._value || w._value._def) delete next[w._k]; else next[w._k] = w._value; });
+          if (le) next[s.list.k] = le._get();
+          if (se) next[s.stats] = se._get();
+          await store.setSetting(P.key, next); S[P.key] = next;
+        }
+        if (vis) { const lay = { ...(latest.layout || {}) }; const want = $('[name=sec_visible]', vis).checked; if (want) delete lay[s.sec]; else lay[s.sec] = false; await store.setSetting('layout', lay); }
+        toast('Saved — live on the website'); reload();
+      } catch (e) { fail(e); btn.disabled = false; }
+    };
+  }
+  if (s.run) {
+    const sub = el('<div class="sec-sub"></div>'); panel.appendChild(sub);
+    await s.run(sub);
+  }
+}
+
+async function customSection(kind, b, S) {
+  const save = fn => { const bar = el('<div class="savebar"><button class="btn pri">Save</button></div>'); $('button', bar).onclick = async () => { $('button', bar).disabled = true; try { await fn(); toast('Saved — live on the website'); } catch (e) { fail(e); } $('button', bar).disabled = false; }; b.appendChild(bar); };
+  if (kind === 'contact') {
+    const c = S.contact || {};
+    b.insertAdjacentHTML('beforeend', `<div class="grid2">${field('Email', 'email', c.email, { type: 'email' })}${field('Phone (display)', 'phone', c.phone, { type: 'tel', ph: '+91 98765 43210' })}</div>${field('WhatsApp number', 'whatsapp', c.whatsapp, { ph: '919876543210', help: 'Country code + number, digits only. Turns on WhatsApp enquiries and the floating chat button.' })}${field('Studio address', 'address', c.address, { rows: 2 })}${field('Map search text', 'map_query', c.map_query, { help: 'What Google Maps should search for — usually the business name and area.' })}${field('Hours', 'hours', c.hours, { ph: 'Mon–Sat, 10am–7pm' })}`);
+    save(async () => { const o = vals(b); o.whatsapp = (o.whatsapp || '').replace(/\D/g, ''); delete o.sec_visible; await store.setSetting('contact', o); });
+  } else if (kind === 'social') {
+    const so = S.social || {};
+    b.insertAdjacentHTML('beforeend', ['instagram', 'facebook', 'youtube', 'pinterest'].map(k => field(k[0].toUpperCase() + k.slice(1), k, so[k], { type: 'url', ph: `https://www.${k}.com/yourstudio` })).join(''));
+    save(() => store.setSetting('social', vals(b)));
+  } else if (kind === 'footer') {
+    const f = S.footer || {}; let links = [...(f.links || [])];
+    b.insertAdjacentHTML('beforeend', `${field('Tagline', 'tagline', f.tagline, { rows: 2 })}<div class="grid2">${field('Left column title', 'cta_title', f.cta_title)}${field('Left column text', 'cta_text', f.cta_text)}</div>${field('Copyright text', 'copyright', f.copyright, { help: '© and the current year are added automatically.' })}<div class="f"><span>Footer links</span><div id="fl"></div><button type="button" class="btn sm" id="addl">${I.plus}Add link</button></div>`);
+    const fl = $('#fl', b); const ldraw = () => { fl.innerHTML = links.map((l, i) => `<div class="rowline"><label class="f"><span>Label</span><input type="text" data-l="${i}" data-lk="label" value="${esc(l.label)}"></label><label class="f"><span>Link</span><input type="text" data-l="${i}" data-lk="href" value="${esc(l.href)}"></label><button type="button" class="btn ghost danger" data-rml="${i}">${I.x}</button></div>`).join(''); $$('[data-l]', fl).forEach(i => i.oninput = () => links[i.dataset.l][i.dataset.lk] = i.value); $$('[data-rml]', fl).forEach(x => x.onclick = () => { links.splice(+x.dataset.rml, 1); ldraw(); }); };
+    ldraw(); $('#addl', b).onclick = () => { links.push({ label: '', href: '' }); ldraw(); };
+    save(async () => { const o = vals(b); await store.setSetting('footer', { tagline: o.tagline, cta_title: o.cta_title, cta_text: o.cta_text, copyright: o.copyright, links: links.filter(l => l.label && l.href) }); });
+  } else if (kind === 'announce') {
+    const mk = S.marketing || {}, a = mk.announcement || {};
+    b.insertAdjacentHTML('beforeend', `${toggle('Show announcement bar', 'active', a.active)}${field('Message', 'text', a.text, { max: 90, ph: 'Now booking 2027 weddings — limited dates' })}<div class="grid2">${field('Link (optional)', 'link', a.link, { ph: 'contact.html' })}${field('Link label', 'link_label', a.link_label, { ph: 'Check your date' })}</div>`);
+    save(async () => { const latest = await store.settings(); const m = { ...(latest.marketing || {}) }; m.announcement = vals(b); await store.setSetting('marketing', m); });
+  }
+}
+
+/* FAQs and team as embeddable editors */
+async function editFaqs(pp) {
+  let faqs = await store.list('faqs');
+  const fdraw = () => { pp.innerHTML = `<div class="toolbar"><span class="muted">${faqs.length} questions · drag to reorder</span><span class="sp"></span><button class="btn pri" id="nf">${I.plus}Add question</button></div><div class="stack" id="fq">${faqs.map(f => `<div class="card" data-id="${f.id}" style="cursor:pointer"><div class="card-b" style="display:flex;gap:12px;align-items:center"><span class="handle" style="position:static;box-shadow:none">${I.grip}</span><div style="flex:1"><b>${esc(f.q)}</b><p class="help">${esc(f.a).slice(0, 140)}</p></div>${f.published ? '' : '<span class="tag">Hidden</span>'}</div></div>`).join('')}</div>`;
+    $('#nf', pp).onclick = () => efaq({ q: '', a: '', published: true, sort: faqs.length });
+    $$('#fq [data-id]', pp).forEach(c => c.onclick = e => { if (!e.target.closest('.handle')) efaq(faqs.find(f => f.id === c.dataset.id)); });
+    sortable($('#fq', pp), async ids => { await store.bulkSort('faqs', ids); faqs = await store.list('faqs'); }); };
+  const efaq = f => drawer({ title: f.id ? 'Edit question' : 'New question', body: `<div>${field('Question', 'q', f.q)}${field('Answer', 'a', f.a, { rows: 5 })}${toggle('Published', 'published', f.published)}</div>`,
+    onSave: async b => { const o = vals(b); if (!o.q || !o.a) { toast('Add a question and an answer', true); return false; } await store.upsert('faqs', { ...f, ...o }); faqs = await store.list('faqs'); fdraw(); toast('Saved'); },
+    onDelete: f.id ? async () => { await store.remove('faqs', f.id); faqs = faqs.filter(x => x.id !== f.id); fdraw(); } : null });
+  fdraw();
+}
+async function editTeam(pp) {
+  let team = await store.list('team');
+  const tdraw = () => { pp.innerHTML = `<div class="toolbar"><span class="muted">${team.filter(t => t.is_founder).length} founders · ${team.filter(t => !t.is_founder).length} team members · drag to reorder</span><span class="sp"></span><button class="btn pri" id="nt">${I.plus}Add person</button></div><div class="mgrid" id="tg">${team.map(t => `<div class="mcard" data-id="${t.id}"><span class="handle">${I.grip}</span>${t.is_founder ? '<span class="star">Founder</span>' : ''}<div class="ph" data-edit="${t.id}">${t.photo ? `<img src="${esc(thumb(t.photo))}" alt="">` : ''}</div><div class="bd"><b>${esc(t.name)}</b><small>${esc(t.role || '')}</small></div>${moveBtns}</div>`).join('')}</div>`;
+    $('#nt', pp).onclick = () => eteam({ name: '', role: '', is_founder: false, sort: team.length });
+    $$('[data-edit]', pp).forEach(c => c.onclick = () => eteam(team.find(t => t.id === c.dataset.edit)));
+    sortable($('#tg', pp), async ids => { await store.bulkSort('team', ids); team = await store.list('team'); }); };
+  const eteam = t => { const body = el(`<div>${field('Name', 'name', t.name)}${field('Role', 'role', t.role, { ph: 'Lead photographer' })}${field('Short bio', 'bio', t.bio, { rows: 3 })}<div id="ph"></div>${toggle('Show as founder (large card)', 'is_founder', t.is_founder)}</div>`);
+    const ph = imageField('Photo', t.photo); $('#ph', body).appendChild(ph);
+    drawer({ title: t.id ? t.name : 'Add person', body, onSave: async b => { const o = vals(b); if (!o.name) { toast('Add a name', true); return false; } await store.upsert('team', { ...t, ...o, photo: ph._value }); team = await store.list('team'); tdraw(); toast('Saved'); },
+      onDelete: t.id ? async () => { await store.remove('team', t.id); team = team.filter(x => x.id !== t.id); tdraw(); } : null }); };
+  tdraw();
+}
+
+/* Dashboard: what each website page shows right now (same rules the website uses) */
+async function contentSummary() {
+  const [S, D] = await Promise.all([store.settings(), loadContent()]);
+  const lay = S.layout || {}, hv = k => lay[k] === false;
+  const H = withDef('home', S), A = withDef('about', S);
+  const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+  return [
+    { id: 'home', t: 'Home', rows: [
+      ['hero', n((D.hero || []).filter(x => x.active !== false).length, 'hero slide', 'hero slides')],
+      ['films', hv('home.films') ? 'Films hidden' : n(Math.min(6, pub(D.films).filter(f => f.featured).length), 'film', 'films')],
+      ['services', hv('home.services') ? 'Services hidden' : n((H.services || []).length, 'service', 'services')],
+      ['clients', hv('home.clients') ? 'Clients hidden' : n(pub(D.stories).length, 'client story', 'client stories')]] },
+    { id: 'about', t: 'About Us', rows: [
+      ['team', n((D.team || []).filter(t => t.is_founder).length, 'founder', 'founders')], ['team', n((D.team || []).filter(t => !t.is_founder).length, 'team member', 'team members')],
+      ['approach', n((A.approach || []).length, 'approach pillar', 'approach pillars')], ['journey', n((A.journey || []).length, 'journey step', 'journey steps')]] },
+    { id: 'portfolio', t: 'Portfolio', rows: [['photos', n((D.media || []).length, 'photo', 'photos')], ...PCATS.map(([c, t]) => ['photos', `${(D.media || []).filter(m => (m.categories || []).includes(c)).length} ${t}`])] },
+    { id: 'films', t: 'Films', rows: [['films', n(pub(D.films).length, 'published film', 'published films')], ['films', `${pub(D.films).filter(f => f.youtube_id).length} with YouTube video`], ['films', `${(D.films || []).length - pub(D.films).length} hidden`]] },
+    { id: 'clients', t: 'Clients', rows: [['stories', n(pub(D.stories).length, 'published story', 'published stories')], ['stories', `${pub(D.stories).reduce((s, x) => s + (x.gallery || []).length, 0)} gallery photos`], ['stories', `${(D.stories || []).length - pub(D.stories).length} drafts`]] },
+    { id: 'contact', t: 'Contact Us', rows: [['faqs', n(pub(D.faqs).length, 'FAQ', 'FAQs')], ['details', (S.contact || {}).whatsapp ? 'WhatsApp on' : 'WhatsApp not set'], ['details', (S.contact || {}).phone ? 'Phone shown' : 'No phone yet']] },
+  ];
 }
 
 /* ================= MARKETING ================= */

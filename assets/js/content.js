@@ -86,7 +86,7 @@ function applySettings(S) {
   if (footer.links && footer.links.length) $$('[data-bind="footer.links"]').forEach(e => e.innerHTML = footer.links.map(l => `<a href="${esc(l.href)}">${esc(l.label)}</a>`).join(' · '));
   if (contact.map_query) { const q = encodeURIComponent(contact.map_query); $$('iframe[data-map]').forEach(f => f.src = `https://www.google.com/maps?q=${q}&output=embed`); $$('a[data-maplink]').forEach(a => a.href = `https://www.google.com/maps/search/?api=1&query=${q}`); }
   ['intro_eyebrow', 'intro_title', 'intro_body', 'quote', 'cta_banner'].forEach(k => bind('home.' + k, home[k]));
-  if (home.stats) $$('[data-bind="home.stats"] .stat').forEach((st, i) => { const s = home.stats[i]; if (!s) return; const b = $('b', st); b.removeAttribute('data-count'); b.textContent = s.value; $('span', st).textContent = s.label; });
+  applyPages(S);
   // SEO
   const seo = (S.seo || {})[page.replace('.html', '')] || {};
   if (seo.title) { document.title = seo.title; $('meta[property="og:title"]')?.setAttribute('content', seo.title); }
@@ -107,6 +107,47 @@ function applySettings(S) {
     document.body.appendChild(a);
   }
   marketing(mk);
+}
+
+
+/* ---------- page-by-page content (admin → Pages) ---------- */
+const SVC_ROW = (x, i) => `<article><span class="n">${String(i + 1).padStart(2, '0')}</span><h3>${esc(x.title)}</h3><p>${esc(x.text)}</p></article>`;
+const LISTS = {
+  'home.services': SVC_ROW,
+  'about.approach': x => `<div><h3>${esc(x.title)}</h3><div class="rule"></div><p>${esc(x.text)}</p></div>`,
+  'about.journey': (x, i) => `<div class="tl" data-reveal><div><h4>${String(i + 1).padStart(2, '0')} · ${esc(x.title)}</h4></div><div><p>${esc(x.text)}</p></div></div>`,
+};
+function statHTML(st) {
+  const v = String(st.value ?? '').trim(), m = v.replace(/,/g, '').match(/^(\d+)(\D{0,3})$/);
+  const long = v.length > 6 && !m;
+  return `<div class="stat"><b${m ? ` data-count="${m[1]}" data-suffix="${esc(m[2])}"` : ''}${long ? ' style="font-size:clamp(26px,3vw,44px);padding-top:.15em"' : ''}>${m ? '0' : esc(v)}</b><span>${esc(st.label || '')}</span></div>`;
+}
+function setImg(el, o) {
+  if (!o || !(o.src || o.set)) return;
+  const set = Object.entries(o.set || {}).sort((a, b) => a[0] - b[0]);
+  const full = set.length ? set[set.length - 1][1] : o.src;
+  el.src = o.src || full;
+  if (set.length) { el.srcset = set.map(([w, u]) => `${u} ${w}w`).join(', '); if (!el.sizes) el.sizes = '(max-width:720px) 100vw, 60vw'; } else el.removeAttribute('srcset');
+  el.dataset.full = full; if (o.w) { el.width = o.w; el.height = o.h; }
+}
+function applyPages(S) {
+  const get = path => { const i = path.indexOf('.'); const v = (S[path.slice(0, i)] || {})[path.slice(i + 1)]; return v; };
+  $$('[data-k]').forEach(el => { const v = get(el.dataset.k); if (typeof v === 'string' && v.trim()) el.innerHTML = nl(v); });
+  $$('[data-k-img]').forEach(el => setImg(el, get(el.dataset.kImg)));
+  $$('[data-k-list]').forEach(el => { const v = get(el.dataset.kList), fn = LISTS[el.dataset.kList]; if (fn && Array.isArray(v) && v.filter(x => x && x.title).length) el.innerHTML = v.filter(x => x && x.title).map(fn).join(''); });
+  $$('[data-k-stats], [data-bind="home.stats"]').forEach(el => { const v = get(el.dataset.kStats || 'home.stats'); if (Array.isArray(v) && v.filter(x => x && x.value).length) el.innerHTML = v.filter(x => x && x.value).map(statHTML).join(''); });
+  // hide sections the editor switched off
+  const hidden = (S.layout || {});
+  Object.entries(hidden).forEach(([key, on]) => { if (on === false) $$(`[data-sec="${key}"]`).forEach(e => e.hidden = true); });
+}
+function applyFeatured(S, films) {
+  const box = $('[data-k-featured]'); if (!box || !films.length) return;
+  const slug = (S.films_page || {}).featured_slug; const f = slug && films.find(x => x.slug === slug);
+  if (!f) return;
+  const sf = $('.story-film', box); sf.dataset.film = f.slug; sf.dataset.title = f.title;
+  const poster = f.cover ? (f.cover.set && Object.values(f.cover.set).pop()) || f.cover.src : ''; sf.dataset.poster = poster;
+  setImg($('img', sf), f.cover); $('img', sf).alt = f.title + ' — featured wedding film';
+  const lab = $('[data-k="films_page.featured_label"]', box); if (lab && !((S.films_page || {}).featured_label || '').trim()) lab.textContent = 'Featured · ' + f.title;
 }
 
 /* ---------- content regions ---------- */
@@ -141,6 +182,7 @@ async function hydrate() {
   const films = (D.films || []).filter(f => f.published !== false);
   $$('[data-region="films"]').forEach(g => { const list = g.dataset.featured ? films.filter(f => f.featured) : films; if (list.length) g.innerHTML = list.slice(0, +g.dataset.limit || 99).map(filmCard).join(''); });
   if (films.length) C.films = Object.fromEntries(films.map(f => [f.slug, f.youtube_id || ''])); else C.films = C.films || {};
+  if (D.settings && films.length) applyFeatured(D.settings, films);
   const stories = (D.stories || []).filter(x => x.published !== false);
   $$('[data-region="stories"]').forEach(g => { if (stories.length) g.innerHTML = stories.map(storyCard).join(''); });
   const pf = $('[data-region="portfolio"]');
