@@ -373,3 +373,9 @@ begin new.email := lower(trim(new.email)); return new; end $$;
 revoke all on function public.staff_invites_normalize() from public, anon, authenticated;
 drop trigger if exists staff_invites_normalize on public.staff_invites;
 create trigger staff_invites_normalize before insert or update on public.staff_invites for each row execute function public.staff_invites_normalize();
+
+-- storage: uploads use upsert, which also needs a SELECT policy for staff
+drop policy if exists media_staff_select on storage.objects;
+create policy media_staff_select on storage.objects for select to authenticated using (bucket_id = 'media' and (select public.is_staff()));
+drop policy if exists media_staff_update on storage.objects;
+create policy media_staff_update on storage.objects for update to authenticated using (bucket_id = 'media' and (select public.is_staff())) with check (bucket_id = 'media' and (select public.is_staff()));
