@@ -245,7 +245,7 @@ async function viewDashboard(v) {
     <div class="card kpi"><span>Booked</span><b>${booked.length}</b><small>${conv}% conversion</small></div>
     <div class="card kpi"><span>Pipeline</span><b>${pipeline ? inr(pipeline) : '₹0'}</b><small>Quoted + booked value</small></div>
   </div>
-<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Website content</h3><span class="sp"></span><span class="muted" style="font-size:13px">Live counts — exactly what each page shows</span></div><div class="card-b"><div class="wc-grid" id="wc"><p class="muted">Counting…</p></div></div></div>
+<div class="card" style="margin-bottom:20px"><div class="card-h"><h3>Website content</h3><span class="sp"></span><span class="muted" style="font-size:13px">Live counts — exactly what each page shows</span></div><div class="card-b"><div class="wc-top"><div><p class="kicker" style="margin:0 0 8px">Items on each page</p><div id="wcov"></div></div></div><div class="wc-grid" id="wc"><p class="muted">Counting…</p></div></div></div>
   <div class="dash">
     <div class="card"><div class="card-h"><h3>Enquiries per month</h3><span class="sp"></span><a class="btn sm" href="#/leads">Open CRM</a></div><div class="card-b" id="ch"></div></div>
     <div class="card"><div class="card-h"><h3>Lead sources</h3></div><div class="card-b">${hbars(srcRows)}<p class="help">From UTM tags, referrers and manual entries. Build tagged links in <a href="#/marketing">Marketing</a>.</p></div></div>
@@ -254,7 +254,7 @@ async function viewDashboard(v) {
       ${due.length ? `<h4 class="section-title" style="font-size:18px;margin:18px 0 4px">Follow-ups due</h4><ul class="list">${due.map(l => `<li><div class="t"><b>${esc(l.name)}</b><small>Due ${fmtDate(l.follow_up)}</small></div><a class="btn sm" href="#/leads/${l.id}">Follow up</a></li>`).join('')}</ul>` : ''}</div></div>
   </div>`;
   $('#ch', v).appendChild(barChart(months));
-  contentSummary().then(rows => { const wc = $('#wc', v); if (!wc) return; wc.innerHTML = rows.map(p => `<a class="wc" href="#/${p.id}"><b>${esc(p.t)}</b><ul>${p.rows.map(([sec, txt]) => `<li data-sec="${sec}">${esc(txt)}</li>`).join('')}</ul><span class="go">Edit page →</span></a>`).join(''); }).catch(fail);
+  contentSummary().then(rows => { const wc = $('#wc', v); if (!wc) return; wc.innerHTML = rows.map(contentCard).join(''); const ov = $('#wcov', v); if (ov) ov.innerHTML = overviewBars(rows); requestAnimationFrame(() => wc.classList.add('in')); }).catch(fail);
   const di = $('#doimport', v); if (di) di.onclick = () => importContent(di);
 }
 async function importContent(btn) {
@@ -726,22 +726,58 @@ async function editTeam(pp) {
 async function contentSummary() {
   const [S, D] = await Promise.all([store.settings(), loadContent()]);
   const lay = S.layout || {}, hv = k => lay[k] === false;
-  const H = withDef('home', S), A = withDef('about', S);
-  const n = (x, one, many) => `${x} ${x === 1 ? one : many}`;
+  const H = withDef('home', S), A = withDef('about', S), media = D.media || [];
+  const P = (k, v, sec, hidden) => ({ k, v, sec, hidden });
+  const films = pub(D.films), stories = pub(D.stories);
   return [
-    { id: 'home', t: 'Home', rows: [
-      ['hero', n((D.hero || []).filter(x => x.active !== false).length, 'hero slide', 'hero slides')],
-      ['films', hv('home.films') ? 'Films hidden' : n(Math.min(6, pub(D.films).filter(f => f.featured).length), 'film', 'films')],
-      ['services', hv('home.services') ? 'Services hidden' : n((H.services || []).length, 'service', 'services')],
-      ['clients', hv('home.clients') ? 'Clients hidden' : n(pub(D.stories).length, 'client story', 'client stories')]] },
-    { id: 'about', t: 'About Us', rows: [
-      ['team', n((D.team || []).filter(t => t.is_founder).length, 'founder', 'founders')], ['team', n((D.team || []).filter(t => !t.is_founder).length, 'team member', 'team members')],
-      ['approach', n((A.approach || []).length, 'approach pillar', 'approach pillars')], ['journey', n((A.journey || []).length, 'journey step', 'journey steps')]] },
-    { id: 'portfolio', t: 'Portfolio', rows: [['photos', n((D.media || []).length, 'photo', 'photos')], ...PCATS.map(([c, t]) => ['photos', `${(D.media || []).filter(m => (m.categories || []).includes(c)).length} ${t}`])] },
-    { id: 'films', t: 'Films', rows: [['films', n(pub(D.films).length, 'published film', 'published films')], ['films', `${pub(D.films).filter(f => f.youtube_id).length} with YouTube video`], ['films', `${(D.films || []).length - pub(D.films).length} hidden`]] },
-    { id: 'clients', t: 'Clients', rows: [['stories', n(pub(D.stories).length, 'published story', 'published stories')], ['stories', `${pub(D.stories).reduce((s, x) => s + (x.gallery || []).length, 0)} gallery photos`], ['stories', `${(D.stories || []).length - pub(D.stories).length} drafts`]] },
-    { id: 'contact', t: 'Contact Us', rows: [['faqs', n(pub(D.faqs).length, 'FAQ', 'FAQs')], ['details', (S.contact || {}).whatsapp ? 'WhatsApp on' : 'WhatsApp not set'], ['details', (S.contact || {}).phone ? 'Phone shown' : 'No phone yet']] },
+    { id: 'home', t: 'Home', type: 'donut', unit: 'items', parts: [
+      P('Hero slides', (D.hero || []).filter(x => x.active !== false).length, 'hero'),
+      P('Films', Math.min(6, films.filter(f => f.featured).length), 'films', hv('home.films')),
+      P('Services', (H.services || []).length, 'services', hv('home.services')),
+      P('Client stories', stories.length, 'clients', hv('home.clients'))] },
+    { id: 'about', t: 'About Us', type: 'donut', unit: 'items', parts: [
+      P('Founders', (D.team || []).filter(t => t.is_founder).length, 'team', hv('about.founders')),
+      P('Team members', (D.team || []).filter(t => !t.is_founder).length, 'team', hv('about.team')),
+      P('Approach pillars', (A.approach || []).length, 'approach', hv('about.approach')),
+      P('Journey steps', (A.journey || []).length, 'journey', hv('about.journey'))] },
+    { id: 'portfolio', t: 'Portfolio', type: 'bars', total: media.length, unit: 'photos', parts: PCATS.map(([c, t]) => P(t, media.filter(m => (m.categories || []).includes(c)).length, 'photos')) },
+    { id: 'films', t: 'Films', type: 'ring', total: films.length, unit: 'published', done: films.filter(f => f.youtube_id).length, doneLabel: 'have a YouTube video',
+      notes: [[films.filter(f => f.featured).length + ' on home page', true], [((D.films || []).length - films.length) + ' hidden', (D.films || []).length === films.length]] },
+    { id: 'clients', t: 'Clients', type: 'donut', unit: 'stories', parts: [P('Published', stories.length, 'stories'), P('Drafts', (D.stories || []).length - stories.length, 'stories')],
+      notes: [[stories.reduce((n, x) => n + (x.gallery || []).length, 0) + ' gallery photos', true], [stories.filter(x => x.youtube_id).length + ' with a film', true]] },
+    { id: 'contact', t: 'Contact Us', type: 'ring', total: 4, unit: 'setup', done: [pub(D.faqs).length, (S.contact || {}).whatsapp, (S.contact || {}).phone, (S.contact || {}).email].filter(Boolean).length, doneLabel: 'contact items set up',
+      notes: [[pub(D.faqs).length + ' FAQs', pub(D.faqs).length > 0], [(S.contact || {}).whatsapp ? 'WhatsApp on' : 'WhatsApp not set', !!(S.contact || {}).whatsapp], [(S.contact || {}).phone ? 'Phone shown' : 'No phone yet', !!(S.contact || {}).phone]] },
   ];
+}
+const PAL = ['#7d1430', '#b48d57', '#544a44', '#d49aab', '#8a6a3f'];
+function donutSVG(parts, centre, sub) {
+  const r = 46, C = 2 * Math.PI * r, tot = parts.reduce((s, p) => s + p.v, 0); let off = 0;
+  const segs = tot ? parts.map((p, i) => { if (!p.v) return ''; const len = p.v / tot * C, gap = parts.filter(x => x.v).length > 1 ? 2 : 0;
+    const seg = `<circle r="${r}" cx="60" cy="60" fill="none" stroke="${p.hidden ? '#d8d0c6' : PAL[i % PAL.length]}" stroke-width="14" stroke-dasharray="${Math.max(0, len - gap)} ${C}" stroke-dashoffset="${-off}" style="--len:${len}"><title>${esc(p.k)}: ${p.v}</title></circle>`; off += len; return seg; }).join('') : '';
+  return `<svg class="donut" viewBox="0 0 120 120" role="img" aria-label="${esc(parts.map(p => p.k + ' ' + p.v).join(', '))}"><circle r="${r}" cx="60" cy="60" fill="none" stroke="#f1ece5" stroke-width="14"/><g transform="rotate(-90 60 60)">${segs}</g><text x="60" y="58" text-anchor="middle" class="dn">${centre}</text><text x="60" y="76" text-anchor="middle" class="ds">${esc(sub)}</text></svg>`;
+}
+function contentCard(p) {
+  let chart = '', legend = '';
+  if (p.type === 'donut') {
+    const tot = p.parts.reduce((s, x) => s + x.v, 0);
+    chart = donutSVG(p.parts, tot, p.unit);
+    legend = `<ul class="lg">${p.parts.map((x, i) => `<li${x.hidden ? ' class="off"' : ''}><i style="background:${x.hidden ? '#d8d0c6' : PAL[i % PAL.length]}"></i><span>${esc(x.k)}${x.hidden ? ' <em>hidden</em>' : ''}</span><b>${x.v}</b></li>`).join('')}</ul>`;
+  } else if (p.type === 'ring') {
+    const pct = p.total ? p.done / p.total : 0;
+    chart = donutSVG([{ k: p.doneLabel, v: p.done }, { k: 'Remaining', v: Math.max(0, p.total - p.done), hidden: true }], p.id === 'contact' ? `${p.done}/${p.total}` : p.total, p.unit);
+    legend = `<div class="ringlab"><b>${Math.round(pct * 100)}%</b><span>${esc(p.doneLabel)}</span></div>`;
+  } else {
+    const max = Math.max(1, ...p.parts.map(x => x.v));
+    chart = `<div class="bigtot"><b>${p.total}</b><span>${esc(p.unit)}</span></div>`;
+    legend = `<div class="vbars">${p.parts.map((x, i) => `<div class="vb" title="${esc(x.k)}: ${x.v}"><b>${x.v}</b><div class="col"><i style="height:${x.v / max * 100}%;background:${PAL[i % PAL.length]}"></i></div><span>${esc(x.k)}</span></div>`).join('')}</div>`;
+  }
+  const notes = (p.notes || []).map(([t, ok]) => `<span class="nt ${ok ? 'ok' : 'warn'}">${esc(t)}</span>`).join('');
+  return `<a class="wc wc-${p.type}" href="#/${p.id}"><div class="wc-h"><b>${esc(p.t)}</b><span class="go">Edit →</span></div><div class="wc-b">${chart}${legend}</div>${notes ? `<div class="nts">${notes}</div>` : ''}</a>`;
+}
+function overviewBars(rows) {
+  const tot = r => r.type === 'bars' || r.type === 'ring' ? (r.id === 'contact' ? r.notes[0][0].split(' ')[0] * 1 : r.total) : r.parts.reduce((s, x) => s + x.v, 0);
+  const data = rows.map(r => ({ k: r.t, v: tot(r) })), max = Math.max(1, ...data.map(d => d.v));
+  return `<div class="ov">${data.map((d, i) => `<div class="ovr"><span>${esc(d.k)}</span><div class="tr"><i style="width:${d.v / max * 100}%;background:${PAL[i % 2 ? 1 : 0]}"></i></div><b>${d.v}</b></div>`).join('')}</div>`;
 }
 
 /* ================= MARKETING ================= */
